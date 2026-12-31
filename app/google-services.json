@@ -1,0 +1,48 @@
+{
+  "project_info": {
+    "project_number": "470152681579",
+    "project_id": "athar-voice-club",
+    "storage_bucket": "athar-voice-club.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:470152681579:android:3c4dc0766aa6781a2d392e",
+        "android_client_info": {
+          "package_name": "com.athar.voiceclub"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBXGtb4xXkOSmnF3ZpABEUCnGAY93dAlF4"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:470152681579:android:39a5408e1e48589e2d392e",
+        "android_client_info": {
+          "package_name": "www.atharvoiceclub.com"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBXGtb4xXkOSmnF3ZpABEUCnGAY93dAlF4"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
