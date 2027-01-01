@@ -60,20 +60,18 @@ import java.util.zip.CRC32
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 
-// আপনার Agora App ID এবং App Certificate
 const val AGORA_APP_ID = "15d6cfe8b854427883bf711a880413c5"
 const val AGORA_APP_CERTIFICATE = "e13947d56bfa41778e8465cdf85f9513"
 
-// অটোমেটিক Agora RTC Token জেনারেটর (AccessToken v006)
 object AgoraTokenGenerator {
     fun buildToken(appId: String, appCertificate: String, channelName: String, uid: Int = 0): String {
         val ts = (System.currentTimeMillis() / 1000L).toInt() + 24 * 3600
         val salt = SecureRandom().nextInt()
         val messages = TreeMap<Short, Int>().apply {
-            put(1, ts) // JoinChannel
-            put(2, ts) // PublishAudioStream
-            put(3, ts) // PublishVideoStream
-            put(4, ts) // PublishDataStream
+            put(1, ts)
+            put(2, ts)
+            put(3, ts)
+            put(4, ts)
         }
 
         val baosMsg = ByteArrayOutputStream()
@@ -148,10 +146,7 @@ data class ChatMessage(
     val timestamp: Long = 0L
 )
 
-data class FreeGift(
-    val emoji: String,
-    val name: String
-)
+data class FreeGift(val emoji: String, val name: String)
 
 enum class AppLang(val label: String) {
     BN("বাংলা"),
@@ -231,6 +226,7 @@ fun AtharMainApp(activity: ComponentActivity, auth: FirebaseAuth, db: FirebaseFi
         )
     } else if (activeRoom != null) {
         PremiumVoiceRoomScreen(
+            activity = activity,
             auth = auth,
             db = db,
             room = activeRoom!!,
@@ -286,19 +282,9 @@ fun AtharMainApp(activity: ComponentActivity, auth: FirebaseAuth, db: FirebaseFi
                         }
                     }
                     Spacer(modifier = Modifier.height(12.dp))
-                    OutlinedTextField(
-                        value = tempName,
-                        onValueChange = { tempName = it },
-                        label = { Text("আপনার নাম") },
-                        singleLine = true
-                    )
+                    OutlinedTextField(value = tempName, onValueChange = { tempName = it }, label = { Text("আপনার নাম") }, singleLine = true)
                     Spacer(modifier = Modifier.height(8.dp))
-                    OutlinedTextField(
-                        value = tempBio,
-                        onValueChange = { tempBio = it },
-                        label = { Text("স্ট্যাটাস / বায়ো") },
-                        singleLine = true
-                    )
+                    OutlinedTextField(value = tempBio, onValueChange = { tempBio = it }, label = { Text("স্ট্যাটাস / বায়ো") }, singleLine = true)
                 }
             },
             confirmButton = {
@@ -317,14 +303,10 @@ fun AtharMainApp(activity: ComponentActivity, auth: FirebaseAuth, db: FirebaseFi
                         }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF7B2CBF))
-                ) {
-                    Text("সেভ করুন")
-                }
+                ) { Text("সেভ করুন") }
             },
             dismissButton = {
-                TextButton(onClick = { showProfileDialog = false }) {
-                    Text("বাতিল", color = Color.LightGray)
-                }
+                TextButton(onClick = { showProfileDialog = false }) { Text("বাতিল", color = Color.LightGray) }
             }
         )
     }
@@ -341,7 +323,20 @@ fun RoomLobbyScreen(
     onJoinRoom: (VoiceRoomInfo) -> Unit,
     onLogout: () -> Unit
 ) {
-    var rooms by remember { mutableStateOf(listOf<VoiceRoomInfo>()) }
+    val context = LocalContext.current
+    var rooms by remember {
+        mutableStateOf(
+            listOf(
+                VoiceRoomInfo(
+                    roomId = "royal_vip_club",
+                    roomName = "👑 Royal VIP Lounge",
+                    hostName = "Athar Official",
+                    hostAvatar = "👑",
+                    createdAt = System.currentTimeMillis()
+                )
+            )
+        )
+    }
     var showCreateDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
@@ -362,8 +357,12 @@ fun RoomLobbyScreen(
 
         db.collection("voice_rooms")
             .orderBy("createdAt", Query.Direction.DESCENDING)
-            .addSnapshotListener { snapshot, _ ->
-                if (snapshot != null) {
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    Toast.makeText(context, "Firestore Error: ${error.message}", Toast.LENGTH_LONG).show()
+                    return@addSnapshotListener
+                }
+                if (snapshot != null && !snapshot.isEmpty) {
                     rooms = snapshot.documents.map {
                         VoiceRoomInfo(
                             roomId = it.getString("roomId") ?: it.id,
@@ -431,7 +430,119 @@ fun RoomLobbyScreen(
                         Text("🪙 ∞ Coins • প্রোফাইল এডিট ✏️", fontSize = 11.sp, color = Color(0xFFD0A2F7))
                     }
                 }
-                @Composable
+
+                IconButton(onClick = onLogout) {
+                    Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = "Logout", tint = Color(0xFFFF6B6B))
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(AppLang.values()) { lang ->
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (selectedLang == lang) Color(0xFF7B2CBF) else Color(0xFF1E1730))
+                            .clickable { onLangChange(lang) }
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
+                        Text(lang.label, fontSize = 11.sp, color = Color.White)
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+            Text("🔥 লাইভ ভয়েস রুম সমূহ (${rooms.size})", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color(0xFFFFD700))
+            Spacer(modifier = Modifier.height(10.dp))
+
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                items(rooms) { room ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(Brush.horizontalGradient(listOf(Color(0xFF281647), Color(0xFF170E29))))
+                            .border(1.dp, Color(0xFF5A189A), RoundedCornerShape(16.dp))
+                            .clickable { onJoinRoom(room) }
+                            .padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(52.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(Color(0xFF3C096C))
+                            ) {
+                                Text(room.hostAvatar, fontSize = 26.sp)
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column {
+                                Text(room.roomName, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                                Text("Host: ${room.hostName}", fontSize = 12.sp, color = Color(0xFFD0A2F7))
+                                Text("🎙️ Tap to Join Voice Room", fontSize = 10.sp, color = Color(0xFF00E676))
+                            }
+                        }
+                        Icon(Icons.Default.GraphicEq, contentDescription = null, tint = Color(0xFFFFD700))
+                    }
+                }
+            }
+        }
+    }
+
+    if (showCreateDialog) {
+        var newRoomName by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showCreateDialog = false },
+            containerColor = Color(0xFF1A112E),
+            title = { Text("নতুন ভয়েস রুম খুলুন", color = Color(0xFFFFD700), fontWeight = FontWeight.Bold) },
+            text = {
+                OutlinedTextField(
+                    value = newRoomName,
+                    onValueChange = { newRoomName = it },
+                    label = { Text("রুমের নাম লিখুন") },
+                    singleLine = true
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        if (newRoomName.isNotBlank()) {
+                            val id = "room_${System.currentTimeMillis()}"
+                            val info = VoiceRoomInfo(
+                                roomId = id,
+                                roomName = newRoomName.trim(),
+                                hostName = userName,
+                                hostAvatar = userAvatar,
+                                createdAt = System.currentTimeMillis()
+                            )
+                            db.collection("voice_rooms").document(id).set(
+                                mapOf(
+                                    "roomId" to info.roomId,
+                                    "roomName" to info.roomName,
+                                    "hostName" to info.hostName,
+                                    "hostAvatar" to info.hostAvatar,
+                                    "createdAt" to info.createdAt
+                                )
+                            )
+                            showCreateDialog = false
+                            onJoinRoom(info)
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF7B2CBF))
+                ) { Text("রুম চালু করুন") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCreateDialog = false }) { Text("বাতিল", color = Color.LightGray) }
+            }
+        )
+    }
+}
+
+@Composable
 fun PremiumLoginScreen(
     activity: ComponentActivity,
     auth: FirebaseAuth,
@@ -504,10 +615,7 @@ fun PremiumLoginScreen(
                         .weight(1f)
                         .clip(RoundedCornerShape(10.dp))
                         .background(if (loginTab == idx) Color(0xFF6C2BD9) else Color.Transparent)
-                        .clickable {
-                            loginTab = idx
-                            errorMessage = null
-                        }
+                        .clickable { loginTab = idx; errorMessage = null }
                         .padding(vertical = 10.dp)
                 ) {
                     Text(title, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White)
@@ -517,7 +625,6 @@ fun PremiumLoginScreen(
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        // কোনো এরর হলে স্ক্রিনে পরিষ্কারভাবে দেখাবে
         errorMessage?.let { err ->
             Box(
                 modifier = Modifier
@@ -563,7 +670,6 @@ fun PremiumLoginScreen(
                         isLoading = true
                         errorMessage = null
 
-                        // যেকোনো অক্ষর বা ইমেইল দিলে সেটিকে বৈধ ইমেইল ফরম্যাটে রূপান্তর
                         val email = if (raw.contains("@")) {
                             raw.lowercase()
                         } else {
@@ -689,344 +795,9 @@ fun PremiumLoginScreen(
     }
 }
 
-                IconButton(onClick = onLogout) {
-                    Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = "Logout", tint = Color(0xFFFF6B6B))
-                }
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(AppLang.values()) { lang ->
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(if (selectedLang == lang) Color(0xFF7B2CBF) else Color(0xFF1E1730))
-                            .clickable { onLangChange(lang) }
-                            .padding(horizontal = 10.dp, vertical = 4.dp)
-                    ) {
-                        Text(lang.label, fontSize = 11.sp, color = Color.White)
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-            Text("🔥 লাইভ ভয়েস রুম সমূহ (${rooms.size})", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color(0xFFFFD700))
-            Spacer(modifier = Modifier.height(10.dp))
-
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                items(rooms) { room ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(Brush.horizontalGradient(listOf(Color(0xFF281647), Color(0xFF170E29))))
-                            .border(1.dp, Color(0xFF5A189A), RoundedCornerShape(16.dp))
-                            .clickable { onJoinRoom(room) }
-                            .padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .size(52.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(Color(0xFF3C096C))
-                            ) {
-                                Text(room.hostAvatar, fontSize = 26.sp)
-                            }
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column {
-                                Text(room.roomName, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                                Text("Host: ${room.hostName}", fontSize = 12.sp, color = Color(0xFFD0A2F7))
-                                Text("🎙️ Live Audio • VIP Room", fontSize = 10.sp, color = Color(0xFF00E676))
-                            }
-                        }
-                        Icon(Icons.Default.GraphicEq, contentDescription = null, tint = Color(0xFFFFD700))
-                    }
-                }
-            }
-        }
-    }
-
-    if (showCreateDialog) {
-        var newRoomName by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { showCreateDialog = false },
-            containerColor = Color(0xFF1A112E),
-            title = { Text("নতুন ভয়েস রুম খুলুন", color = Color(0xFFFFD700), fontWeight = FontWeight.Bold) },
-            text = {
-                OutlinedTextField(
-                    value = newRoomName,
-                    onValueChange = { newRoomName = it },
-                    label = { Text("রুমের নাম লিখুন (যেমন: আড্ডা ঘর)") },
-                    singleLine = true
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        if (newRoomName.isNotBlank()) {
-                            val id = "room_${System.currentTimeMillis()}"
-                            val info = VoiceRoomInfo(
-                                roomId = id,
-                                roomName = newRoomName.trim(),
-                                hostName = userName,
-                                hostAvatar = userAvatar,
-                                createdAt = System.currentTimeMillis()
-                            )
-                            db.collection("voice_rooms").document(id).set(
-                                mapOf(
-                                    "roomId" to info.roomId,
-                                    "roomName" to info.roomName,
-                                    "hostName" to info.hostName,
-                                    "hostAvatar" to info.hostAvatar,
-                                    "createdAt" to info.createdAt
-                                )
-                            )
-                            showCreateDialog = false
-                            onJoinRoom(info)
-                        }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF7B2CBF))
-                ) {
-                    Text("রুম চালু করুন")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showCreateDialog = false }) {
-                    Text("বাতিল", color = Color.LightGray)
-                }
-            }
-        )
-    }
-}
-
-@Composable
-fun PremiumLoginScreen(
-    activity: ComponentActivity,
-    auth: FirebaseAuth,
-    selectedLang: AppLang,
-    onLangChange: (AppLang) -> Unit,
-    onLoginSuccess: (String) -> Unit
-) {
-    val context = LocalContext.current
-    var loginTab by remember { mutableStateOf(0) }
-    var userIdInput by remember { mutableStateOf("") }
-    var passwordInput by remember { mutableStateOf("") }
-    var phoneInput by remember { mutableStateOf("+880") }
-    var otpInput by remember { mutableStateOf("") }
-    var verificationId by remember { mutableStateOf<String?>(null) }
-    var isLoading by remember { mutableStateOf(false) }
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(Color(0xFF1F1135), Color(0xFF0B0914))))
-            .padding(20.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(AppLang.values()) { lang ->
-                FilterChip(
-                    selected = selectedLang == lang,
-                    onClick = { onLangChange(lang) },
-                    label = { Text(lang.label, fontSize = 12.sp) },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = Color(0xFF6C2BD9),
-                        selectedLabelColor = Color.White
-                    )
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(24.dp))
-
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .size(84.dp)
-                .clip(CircleShape)
-                .background(Brush.linearGradient(listOf(Color(0xFF7B2CBF), Color(0xFF3C096C))))
-                .border(2.dp, Color(0xFFFFD700), CircleShape)
-        ) {
-            Icon(Icons.Default.GraphicEq, contentDescription = null, tint = Color(0xFFFFD700), modifier = Modifier.size(44.dp))
-        }
-
-        Spacer(modifier = Modifier.height(12.dp))
-        Text("ATHAR VOICE CLUB", fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
-        Text("VIP FREE • UNLIMITED COINS • FREE GIFTS", fontSize = 11.sp, color = Color(0xFFD0A2F7))
-
-        Spacer(modifier = Modifier.height(24.dp))
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .background(Color(0xFF1A1429))
-                .padding(4.dp)
-        ) {
-            val tabs = listOf("ID ও পাসওয়ার্ড", "মোবাইল নম্বর", "Google লগইন")
-            tabs.forEachIndexed { idx, title ->
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(if (loginTab == idx) Color(0xFF6C2BD9) else Color.Transparent)
-                        .clickable { loginTab = idx }
-                        .padding(vertical = 10.dp)
-                ) {
-                    Text(title, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(20.dp))
-
-        when (loginTab) {
-            0 -> {
-                OutlinedTextField(
-                    value = userIdInput,
-                    onValueChange = { userIdInput = it },
-                    label = { Text("ইউজার ID লিখুন (যেমন: rahim123)") },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp)
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-                OutlinedTextField(
-                    value = passwordInput,
-                    onValueChange = { passwordInput = it },
-                    label = { Text("পাসওয়ার্ড (কমপক্ষে ৬ অক্ষর)") },
-                    visualTransformation = PasswordVisualTransformation(),
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp)
-                )
-                Spacer(modifier = Modifier.height(18.dp))
-                Button(
-                    onClick = {
-                        val cleanId = userIdInput.trim().lowercase().replace(" ", "")
-                        if (cleanId.isNotEmpty() && passwordInput.length >= 6) {
-                            isLoading = true
-                            val email = "$cleanId@atharvoiceclub.com"
-                            auth.signInWithEmailAndPassword(email, passwordInput)
-                                .addOnSuccessListener {
-                                    isLoading = false
-                                    onLoginSuccess(userIdInput.trim())
-                                }
-                                .addOnFailureListener {
-                                    auth.createUserWithEmailAndPassword(email, passwordInput)
-                                        .addOnSuccessListener {
-                                            isLoading = false
-                                            onLoginSuccess(userIdInput.trim())
-                                        }
-                                        .addOnFailureListener { err ->
-                                            isLoading = false
-                                            Toast.makeText(context, err.localizedMessage ?: "লগইন সমস্যা", Toast.LENGTH_SHORT).show()
-                                        }
-                                }
-                        } else {
-                            Toast.makeText(context, "সঠিক ID এবং কমপক্ষে ৬ অক্ষরের পাসওয়ার্ড দিন", Toast.LENGTH_SHORT).show()
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth().height(50.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF7B2CBF)),
-                    shape = RoundedCornerShape(14.dp)
-                ) {
-                    Text(if (isLoading) "অপেক্ষা করুন..." else "ID দিয়ে প্রবেশ করুন", fontWeight = FontWeight.Bold)
-                }
-            }
-
-            1 -> {
-                OutlinedTextField(
-                    value = phoneInput,
-                    onValueChange = { phoneInput = it },
-                    label = { Text("মোবাইল নম্বর (+8801XXXXXXXXX)") },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp)
-                )
-                if (verificationId != null) {
-                    Spacer(modifier = Modifier.height(12.dp))
-                    OutlinedTextField(
-                        value = otpInput,
-                        onValueChange = { otpInput = it },
-                        label = { Text("৬ সংখ্যার OTP কোড দিন") },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.height(18.dp))
-                Button(
-                    onClick = {
-                        if (verificationId == null) {
-                            isLoading = true
-                            val options = PhoneAuthOptions.newBuilder(auth)
-                                .setPhoneNumber(phoneInput.trim())
-                                .setTimeout(60L, TimeUnit.SECONDS)
-                                .setActivity(activity)
-                                .setCallbacks(object : PhoneAuthProvider.OnVerificationStateChangedCallbacks() {
-                                    override fun onVerificationCompleted(cred: PhoneAuthCredential) {
-                                        auth.signInWithCredential(cred).addOnSuccessListener {
-                                            isLoading = false
-                                            onLoginSuccess(phoneInput.takeLast(6))
-                                        }
-                                    }
-                                    override fun onVerificationFailed(e: FirebaseException) {
-                                        isLoading = false
-                                        Toast.makeText(context, e.localizedMessage ?: "OTP পাঠানো যায়নি", Toast.LENGTH_LONG).show()
-                                    }
-                                    override fun onCodeSent(verId: String, token: PhoneAuthProvider.ForceResendingToken) {
-                                        isLoading = false
-                                        verificationId = verId
-                                        Toast.makeText(context, "ফোনে OTP পাঠানো হয়েছে", Toast.LENGTH_SHORT).show()
-                                    }
-                                }).build()
-                            PhoneAuthProvider.verifyPhoneNumber(options)
-                        } else {
-                            val cred = PhoneAuthProvider.getCredential(verificationId!!, otpInput.trim())
-                            auth.signInWithCredential(cred).addOnSuccessListener {
-                                onLoginSuccess(phoneInput.takeLast(6))
-                            }
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth().height(50.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF7B2CBF)),
-                    shape = RoundedCornerShape(14.dp)
-                ) {
-                    Text(if (verificationId == null) "OTP পাঠান" else "OTP ভেরিফাই করুন", fontWeight = FontWeight.Bold)
-                }
-            }
-
-            2 -> {
-                Button(
-                    onClick = {
-                        isLoading = true
-                        auth.signInAnonymously().addOnSuccessListener { res ->
-                            isLoading = false
-                            val uid = res.user?.uid?.takeLast(4) ?: "VIP"
-                            onLoginSuccess("Google_VIP_$uid")
-                        }.addOnFailureListener {
-                            isLoading = false
-                            Toast.makeText(context, "Firebase Auth চালু করুন", Toast.LENGTH_SHORT).show()
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth().height(52.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF5A189A)),
-                    shape = RoundedCornerShape(14.dp)
-                ) {
-                    Icon(Icons.Default.AccountCircle, contentDescription = null, tint = Color(0xFFFFD700))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Google অ্যাকাউন্ট দিয়ে ফ্রি VIP প্রবেশ", fontWeight = FontWeight.Bold)
-                }
-            }
-        }
-    }
-}
-
 @Composable
 fun PremiumVoiceRoomScreen(
+    activity: ComponentActivity,
     auth: FirebaseAuth,
     db: FirebaseFirestore,
     room: VoiceRoomInfo,
@@ -1056,10 +827,14 @@ fun PremiumVoiceRoomScreen(
                 mAppId = AGORA_APP_ID
                 mEventHandler = object : IRtcEngineEventHandler() {
                     override fun onJoinChannelSuccess(channel: String?, uid: Int, elapsed: Int) {
-                        voiceStatus = "Live Voice Connected 🎙️"
+                        activity.runOnUiThread {
+                            voiceStatus = "Live Voice Connected 🎙️"
+                        }
                     }
                     override fun onError(err: Int) {
-                        voiceStatus = "Voice Error ($err)"
+                        activity.runOnUiThread {
+                            voiceStatus = "Voice Error ($err)"
+                        }
                     }
                 }
             }
@@ -1083,7 +858,7 @@ fun PremiumVoiceRoomScreen(
             engine.joinChannel(dynamicToken, room.roomId, 0, options)
             rtcEngine = engine
         } catch (e: Exception) {
-            voiceStatus = "Audio Init Error"
+            voiceStatus = "Audio Init Error: ${e.message}"
         }
 
         onDispose {
@@ -1133,7 +908,11 @@ fun PremiumVoiceRoomScreen(
 
     LaunchedEffect(room.roomId) {
         db.collection("voice_rooms").document(room.roomId).collection("seats")
-            .addSnapshotListener { snapshot, _ ->
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    Toast.makeText(context, "Seat Sync Error: ${error.message}", Toast.LENGTH_SHORT).show()
+                    return@addSnapshotListener
+                }
                 if (snapshot != null) {
                     val map = snapshot.documents.associate { doc ->
                         val num = doc.getLong("seatNumber")?.toInt() ?: 0
@@ -1211,10 +990,7 @@ fun PremiumVoiceRoomScreen(
             }
         }
 
-        LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            modifier = Modifier.padding(vertical = 6.dp)
-        ) {
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(vertical = 6.dp)) {
             items(AppLang.values()) { lang ->
                 Box(
                     modifier = Modifier
@@ -1270,7 +1046,9 @@ fun PremiumVoiceRoomScreen(
                                     "avatar" to userAvatar,
                                     "isMuted" to false
                                 )
-                            )
+                            ).addOnFailureListener { e ->
+                                Toast.makeText(context, "বসা যায়নি: ${e.message}", Toast.LENGTH_LONG).show()
+                            }
                         } else if (isMine) {
                             seatRef.delete()
                             Toast.makeText(context, "সিট ছেড়ে দিয়েছেন", Toast.LENGTH_SHORT).show()
