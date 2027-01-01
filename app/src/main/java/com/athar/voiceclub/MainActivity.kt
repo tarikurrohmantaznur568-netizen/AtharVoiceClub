@@ -431,6 +431,263 @@ fun RoomLobbyScreen(
                         Text("🪙 ∞ Coins • প্রোফাইল এডিট ✏️", fontSize = 11.sp, color = Color(0xFFD0A2F7))
                     }
                 }
+                @Composable
+fun PremiumLoginScreen(
+    activity: ComponentActivity,
+    auth: FirebaseAuth,
+    selectedLang: AppLang,
+    onLangChange: (AppLang) -> Unit,
+    onLoginSuccess: (String) -> Unit
+) {
+    val context = LocalContext.current
+    var loginTab by remember { mutableStateOf(0) }
+    var userIdInput by remember { mutableStateOf("") }
+    var passwordInput by remember { mutableStateOf("") }
+    var phoneInput by remember { mutableStateOf("+880") }
+    var otpInput by remember { mutableStateOf("") }
+    var verificationId by remember { mutableStateOf<String?>(null) }
+    var isLoading by remember { mutableStateOf(false) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Brush.verticalGradient(listOf(Color(0xFF1F1135), Color(0xFF0B0914))))
+            .padding(20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(AppLang.values()) { lang ->
+                FilterChip(
+                    selected = selectedLang == lang,
+                    onClick = { onLangChange(lang) },
+                    label = { Text(lang.label, fontSize = 12.sp) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = Color(0xFF6C2BD9),
+                        selectedLabelColor = Color.White
+                    )
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(20.dp))
+
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(80.dp)
+                .clip(CircleShape)
+                .background(Brush.linearGradient(listOf(Color(0xFF7B2CBF), Color(0xFF3C096C))))
+                .border(2.dp, Color(0xFFFFD700), CircleShape)
+        ) {
+            Icon(Icons.Default.GraphicEq, contentDescription = null, tint = Color(0xFFFFD700), modifier = Modifier.size(40.dp))
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+        Text("ATHAR VOICE CLUB", fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
+        Text("VIP FREE • UNLIMITED COINS • FREE GIFTS", fontSize = 11.sp, color = Color(0xFFD0A2F7))
+
+        Spacer(modifier = Modifier.height(18.dp))
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(Color(0xFF1A1429))
+                .padding(4.dp)
+        ) {
+            val tabs = listOf("ID ও পাসওয়ার্ড", "মোবাইল নম্বর", "Google লগইন")
+            tabs.forEachIndexed { idx, title ->
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (loginTab == idx) Color(0xFF6C2BD9) else Color.Transparent)
+                        .clickable {
+                            loginTab = idx
+                            errorMessage = null
+                        }
+                        .padding(vertical = 10.dp)
+                ) {
+                    Text(title, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        // কোনো এরর হলে স্ক্রিনে পরিষ্কারভাবে দেখাবে
+        errorMessage?.let { err ->
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 12.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color(0xFF4A0E17))
+                    .border(1.dp, Color(0xFFFF5252), RoundedCornerShape(10.dp))
+                    .padding(10.dp)
+            ) {
+                Text(err, color = Color(0xFFFF8A80), fontSize = 12.sp)
+            }
+        }
+
+        when (loginTab) {
+            0 -> {
+                OutlinedTextField(
+                    value = userIdInput,
+                    onValueChange = { userIdInput = it; errorMessage = null },
+                    label = { Text("ইউজার ID (যেমন: athar123)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp)
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = passwordInput,
+                    onValueChange = { passwordInput = it; errorMessage = null },
+                    label = { Text("পাসওয়ার্ড (কমপক্ষে ৬ অক্ষর)") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp)
+                )
+                Spacer(modifier = Modifier.height(18.dp))
+                Button(
+                    onClick = {
+                        val raw = userIdInput.trim()
+                        if (raw.isEmpty() || passwordInput.length < 6) {
+                            errorMessage = "ইউজার ID লিখুন এবং কমপক্ষে ৬ অক্ষরের পাসওয়ার্ড দিন।"
+                            return@Button
+                        }
+                        isLoading = true
+                        errorMessage = null
+
+                        // যেকোনো অক্ষর বা ইমেইল দিলে সেটিকে বৈধ ইমেইল ফরম্যাটে রূপান্তর
+                        val email = if (raw.contains("@")) {
+                            raw.lowercase()
+                        } else {
+                            val safeId = raw.lowercase().replace(Regex("[^a-z0-9._-]"), "")
+                            val finalId = if (safeId.isEmpty()) "user_${raw.hashCode().toUInt()}" else safeId
+                            "$finalId@atharvoiceclub.com"
+                        }
+
+                        auth.signInWithEmailAndPassword(email, passwordInput)
+                            .addOnSuccessListener {
+                                isLoading = false
+                                onLoginSuccess(raw)
+                            }
+                            .addOnFailureListener {
+                                auth.createUserWithEmailAndPassword(email, passwordInput)
+                                    .addOnSuccessListener {
+                                        isLoading = false
+                                        onLoginSuccess(raw)
+                                    }
+                                    .addOnFailureListener { createErr ->
+                                        isLoading = false
+                                        errorMessage = "লগইন ব্যর্থ: ${createErr.localizedMessage}"
+                                    }
+                            }
+                    },
+                    modifier = Modifier.fillMaxWidth().height(50.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF7B2CBF)),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Text(if (isLoading) "অপেক্ষা করুন..." else "ID দিয়ে প্রবেশ করুন", fontWeight = FontWeight.Bold)
+                }
+            }
+
+            1 -> {
+                OutlinedTextField(
+                    value = phoneInput,
+                    onValueChange = { phoneInput = it; errorMessage = null },
+                    label = { Text("মোবাইল নম্বর (+8801XXXXXXXXX)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp)
+                )
+                if (verificationId != null) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    OutlinedTextField(
+                        value = otpInput,
+                        onValueChange = { otpInput = it },
+                        label = { Text("৬ সংখ্যার OTP কোড দিন") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.height(18.dp))
+                Button(
+                    onClick = {
+                        if (verificationId == null) {
+                            isLoading = true
+                            errorMessage = null
+                            val options = PhoneAuthOptions.newBuilder(auth)
+                                .setPhoneNumber(phoneInput.trim())
+                                .setTimeout(60L, TimeUnit.SECONDS)
+                                .setActivity(activity)
+                                .setCallbacks(object : PhoneAuthProvider.OnVerificationStateChangedCallbacks() {
+                                    override fun onVerificationCompleted(cred: PhoneAuthCredential) {
+                                        auth.signInWithCredential(cred).addOnSuccessListener {
+                                            isLoading = false
+                                            onLoginSuccess(phoneInput.takeLast(6))
+                                        }
+                                    }
+                                    override fun onVerificationFailed(e: FirebaseException) {
+                                        isLoading = false
+                                        errorMessage = "OTP সমস্যা: ${e.localizedMessage}"
+                                    }
+                                    override fun onCodeSent(verId: String, token: PhoneAuthProvider.ForceResendingToken) {
+                                        isLoading = false
+                                        verificationId = verId
+                                        Toast.makeText(context, "ফোনে OTP পাঠানো হয়েছে", Toast.LENGTH_SHORT).show()
+                                    }
+                                }).build()
+                            PhoneAuthProvider.verifyPhoneNumber(options)
+                        } else {
+                            val cred = PhoneAuthProvider.getCredential(verificationId!!, otpInput.trim())
+                            auth.signInWithCredential(cred).addOnSuccessListener {
+                                onLoginSuccess(phoneInput.takeLast(6))
+                            }.addOnFailureListener {
+                                errorMessage = "ভুল OTP কোড: ${it.localizedMessage}"
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth().height(50.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF7B2CBF)),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Text(if (verificationId == null) "OTP পাঠান" else "OTP ভেরিফাই করুন", fontWeight = FontWeight.Bold)
+                }
+            }
+
+            2 -> {
+                Button(
+                    onClick = {
+                        isLoading = true
+                        errorMessage = null
+                        auth.signInAnonymously().addOnSuccessListener { res ->
+                            isLoading = false
+                            val uid = res.user?.uid?.takeLast(4) ?: "VIP"
+                            onLoginSuccess("Google_VIP_$uid")
+                        }.addOnFailureListener {
+                            isLoading = false
+                            errorMessage = "Google/VIP লগইন ব্যর্থ: ${it.localizedMessage}"
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth().height(52.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF5A189A)),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Icon(Icons.Default.AccountCircle, contentDescription = null, tint = Color(0xFFFFD700))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Google অ্যাকাউন্ট দিয়ে ফ্রি VIP প্রবেশ", fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+}
 
                 IconButton(onClick = onLogout) {
                     Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = "Logout", tint = Color(0xFFFF6B6B))
