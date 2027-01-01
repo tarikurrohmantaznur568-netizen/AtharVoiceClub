@@ -1,9 +1,14 @@
 package com.athar.voiceclub
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.os.Bundle
+import android.util.Base64
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -32,6 +37,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import com.google.firebase.FirebaseException
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.PhoneAuthCredential
@@ -39,7 +45,84 @@ import com.google.firebase.auth.PhoneAuthOptions
 import com.google.firebase.auth.PhoneAuthProvider
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
+import io.agora.rtc2.ChannelMediaOptions
+import io.agora.rtc2.Constants
+import io.agora.rtc2.IRtcEngineEventHandler
+import io.agora.rtc2.RtcEngine
+import io.agora.rtc2.RtcEngineConfig
+import java.io.ByteArrayOutputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.security.SecureRandom
+import java.util.TreeMap
 import java.util.concurrent.TimeUnit
+import java.util.zip.CRC32
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
+
+// আপনার Agora App ID এবং App Certificate
+const val AGORA_APP_ID = "15d6cfe8b854427883bf711a880413c5"
+const val AGORA_APP_CERTIFICATE = "e13947d56bfa41778e8465cdf85f9513"
+
+// অটোমেটিক Agora RTC Token জেনারেটর (AccessToken v006)
+object AgoraTokenGenerator {
+    fun buildToken(appId: String, appCertificate: String, channelName: String, uid: Int = 0): String {
+        val ts = (System.currentTimeMillis() / 1000L).toInt() + 24 * 3600
+        val salt = SecureRandom().nextInt()
+        val messages = TreeMap<Short, Int>().apply {
+            put(1, ts) // JoinChannel
+            put(2, ts) // PublishAudioStream
+            put(3, ts) // PublishVideoStream
+            put(4, ts) // PublishDataStream
+        }
+
+        val baosMsg = ByteArrayOutputStream()
+        putInt(baosMsg, salt)
+        putInt(baosMsg, ts)
+        putShort(baosMsg, messages.size.toShort())
+        for ((k, v) in messages) {
+            putShort(baosMsg, k)
+            putInt(baosMsg, v)
+        }
+        val m = baosMsg.toByteArray()
+
+        val uidStr = if (uid == 0) "" else uid.toString()
+        val toSign = ByteArrayOutputStream().apply {
+            write(appId.toByteArray(Charsets.UTF_8))
+            write(channelName.toByteArray(Charsets.UTF_8))
+            write(uidStr.toByteArray(Charsets.UTF_8))
+            write(m)
+        }.toByteArray()
+
+        val mac = Mac.getInstance("HmacSHA256")
+        mac.init(SecretKeySpec(appCertificate.toByteArray(Charsets.UTF_8), "HmacSHA256"))
+        val signature = mac.doFinal(toSign)
+
+        val crcChannel = CRC32().apply { update(channelName.toByteArray(Charsets.UTF_8)) }.value.toInt()
+        val crcUid = CRC32().apply { update(uidStr.toByteArray(Charsets.UTF_8)) }.value.toInt()
+
+        val content = ByteArrayOutputStream()
+        putBytes(content, signature)
+        putInt(content, crcChannel)
+        putInt(content, crcUid)
+        putBytes(content, m)
+
+        return "006$appId${Base64.encodeToString(content.toByteArray(), Base64.NO_WRAP)}"
+    }
+
+    private fun putShort(out: ByteArrayOutputStream, v: Short) {
+        out.write(ByteBuffer.allocate(2).order(ByteOrder.LITTLE_ENDIAN).putShort(v).array())
+    }
+
+    private fun putInt(out: ByteArrayOutputStream, v: Int) {
+        out.write(ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt(v).array())
+    }
+
+    private fun putBytes(out: ByteArrayOutputStream, b: ByteArray) {
+        putShort(out, b.size.toShort())
+        out.write(b)
+    }
+}
 
 data class VoiceRoomInfo(
     val roomId: String = "",
@@ -96,6 +179,7 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun AtharMainApp(activity: ComponentActivity, auth: FirebaseAuth, db: FirebaseFirestore) {
+    val context = LocalContext.current
     var currentUser by remember { mutableStateOf(auth.currentUser) }
     var displayName by remember { mutableStateOf("VIP_Member") }
     var userAvatar by remember { mutableStateOf("👑") }
@@ -104,7 +188,20 @@ fun AtharMainApp(activity: ComponentActivity, auth: FirebaseAuth, db: FirebaseFi
     var activeRoom by remember { mutableStateOf<VoiceRoomInfo?>(null) }
     var showProfileDialog by remember { mutableStateOf(false) }
 
-    // ইউজার প্রোফাইল Firestore থেকে লোড করা
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (!granted) {
+            Toast.makeText(context, "ভয়েস চ্যাটের জন্য মাইক্রোফোন পারমিশন দিন", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
     LaunchedEffect(currentUser?.uid) {
         val uid = currentUser?.uid ?: return@LaunchedEffect
         db.collection("users").document(uid).get().addOnSuccessListener { doc ->
@@ -159,7 +256,6 @@ fun AtharMainApp(activity: ComponentActivity, auth: FirebaseAuth, db: FirebaseFi
         )
     }
 
-    // প্রোফাইল এডিট পপআপ ডায়ালগ
     if (showProfileDialog && currentUser != null) {
         var tempName by remember { mutableStateOf(displayName) }
         var tempAvatar by remember { mutableStateOf(userAvatar) }
@@ -249,7 +345,6 @@ fun RoomLobbyScreen(
     var showCreateDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
-        // ডিফল্ট ১টি অফিসিয়াল রুম নিশ্চিত করা
         val defaultRoomRef = db.collection("voice_rooms").document("royal_vip_club")
         defaultRoomRef.get().addOnSuccessListener { doc ->
             if (!doc.exists()) {
@@ -303,7 +398,6 @@ fun RoomLobbyScreen(
                 .background(Brush.verticalGradient(listOf(Color(0xFF1E1035), Color(0xFF0B0914))))
                 .padding(16.dp)
         ) {
-            // টপ প্রোফাইল ও কয়েন বার
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -345,7 +439,6 @@ fun RoomLobbyScreen(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // ভাষা বার
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(AppLang.values()) { lang ->
                     Box(
@@ -364,7 +457,6 @@ fun RoomLobbyScreen(
             Text("🔥 লাইভ ভয়েস রুম সমূহ (${rooms.size})", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color(0xFFFFD700))
             Spacer(modifier = Modifier.height(10.dp))
 
-            // রুম তালিকা
             LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 items(rooms) { room ->
                     Row(
@@ -392,7 +484,7 @@ fun RoomLobbyScreen(
                             Column {
                                 Text(room.roomName, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color.White)
                                 Text("Host: ${room.hostName}", fontSize = 12.sp, color = Color(0xFFD0A2F7))
-                                Text("🎁 All Gifts Free • VIP Room", fontSize = 10.sp, color = Color(0xFF00E676))
+                                Text("🎙️ Live Audio • VIP Room", fontSize = 10.sp, color = Color(0xFF00E676))
                             }
                         }
                         Icon(Icons.Default.GraphicEq, contentDescription = null, tint = Color(0xFFFFD700))
@@ -695,8 +787,65 @@ fun PremiumVoiceRoomScreen(
     var messageInput by remember { mutableStateOf("") }
     var showGiftSheet by remember { mutableStateOf(false) }
     var activeGiftBanner by remember { mutableStateOf<String?>(null) }
+    var rtcEngine by remember { mutableStateOf<RtcEngine?>(null) }
+    var voiceStatus by remember { mutableStateOf("Connecting Audio...") }
 
     val mySeat = seats.find { it.userId == currentUserId }
+
+    DisposableEffect(room.roomId) {
+        try {
+            val config = RtcEngineConfig().apply {
+                mContext = context.applicationContext
+                mAppId = AGORA_APP_ID
+                mEventHandler = object : IRtcEngineEventHandler() {
+                    override fun onJoinChannelSuccess(channel: String?, uid: Int, elapsed: Int) {
+                        voiceStatus = "Live Voice Connected 🎙️"
+                    }
+                    override fun onError(err: Int) {
+                        voiceStatus = "Voice Error ($err)"
+                    }
+                }
+            }
+            val engine = RtcEngine.create(config)
+            engine.setChannelProfile(Constants.CHANNEL_PROFILE_LIVE_BROADCASTING)
+            engine.setClientRole(Constants.CLIENT_ROLE_AUDIENCE)
+            engine.enableAudio()
+            engine.setEnableSpeakerphone(true)
+
+            val dynamicToken = AgoraTokenGenerator.buildToken(
+                appId = AGORA_APP_ID,
+                appCertificate = AGORA_APP_CERTIFICATE,
+                channelName = room.roomId,
+                uid = 0
+            )
+
+            val options = ChannelMediaOptions().apply {
+                autoSubscribeAudio = true
+                publishMicrophoneTrack = false
+            }
+            engine.joinChannel(dynamicToken, room.roomId, 0, options)
+            rtcEngine = engine
+        } catch (e: Exception) {
+            voiceStatus = "Audio Init Error"
+        }
+
+        onDispose {
+            rtcEngine?.leaveChannel()
+            RtcEngine.destroy()
+            rtcEngine = null
+        }
+    }
+
+    LaunchedEffect(mySeat?.seatNumber, mySeat?.isMuted) {
+        val engine = rtcEngine ?: return@LaunchedEffect
+        if (mySeat != null) {
+            engine.setClientRole(Constants.CLIENT_ROLE_BROADCASTER)
+            engine.muteLocalAudioStream(mySeat.isMuted)
+        } else {
+            engine.setClientRole(Constants.CLIENT_ROLE_AUDIENCE)
+            engine.muteLocalAudioStream(true)
+        }
+    }
 
     val freeGifts = remember {
         listOf(
@@ -766,7 +915,6 @@ fun PremiumVoiceRoomScreen(
             .background(Brush.verticalGradient(listOf(Color(0xFF1A0F2E), Color(0xFF090710))))
             .padding(14.dp)
     ) {
-        // টপ বার
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -784,11 +932,10 @@ fun PremiumVoiceRoomScreen(
                 }
                 Column {
                     Text(room.roomName, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                    Text("🪙 ∞ Coins • VIP Free", fontSize = 11.sp, color = Color(0xFFD0A2F7))
+                    Text("$voiceStatus • 🪙 ∞ Coins", fontSize = 11.sp, color = Color(0xFF00E676))
                 }
             }
 
-            // নিজের সিটে থাকলে মাইক মিউট/আনমিউট বাটন
             if (mySeat != null) {
                 IconButton(
                     onClick = {
@@ -807,7 +954,6 @@ fun PremiumVoiceRoomScreen(
             }
         }
 
-        // ভাষা বার
         LazyRow(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             modifier = Modifier.padding(vertical = 6.dp)
@@ -825,7 +971,6 @@ fun PremiumVoiceRoomScreen(
             }
         }
 
-        // গিফট ব্যানার
         activeGiftBanner?.let { banner ->
             Box(
                 modifier = Modifier
@@ -842,7 +987,6 @@ fun PremiumVoiceRoomScreen(
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        // ৮ জনের সিট গ্রিড
         LazyVerticalGrid(
             columns = GridCells.Fixed(4),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -914,7 +1058,6 @@ fun PremiumVoiceRoomScreen(
 
         HorizontalDivider(color = Color(0xFF2E1E4A), modifier = Modifier.padding(vertical = 6.dp))
 
-        // লাইভ চ্যাট
         LazyColumn(modifier = Modifier.weight(1f)) {
             items(messages) { msg ->
                 Box(
@@ -941,7 +1084,6 @@ fun PremiumVoiceRoomScreen(
             }
         }
 
-        // ফ্রি গিফট বক্স
         if (showGiftSheet) {
             Column(
                 modifier = Modifier
@@ -986,7 +1128,6 @@ fun PremiumVoiceRoomScreen(
             Spacer(modifier = Modifier.height(8.dp))
         }
 
-        // নিচের মেসেজ ও গিফট বার
         Row(verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
                 value = messageInput,
